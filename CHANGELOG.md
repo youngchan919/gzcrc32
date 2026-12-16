@@ -1,5 +1,13 @@
 # Release notes
 
+## [0.3.1](https://github.com/youngchan919/gzcrc32/releases/tag/v0.3.1)
+
+- Ship fully static Linux x86-64 and ARM64 executables built with musl.
+  They no longer require glibc 2.34 or any shared runtime libraries.
+- Check the ELF headers, run the test suite on each target and test
+  the extracted Linux binaries in Ubuntu 18.04 containers.
+- Keep the CLI, checksum behavior and macOS linking unchanged.
+
 ## [0.3.0](https://github.com/youngchan919/gzcrc32/releases/tag/v0.3.0)
 
 First public release. Includes the features from the earlier development

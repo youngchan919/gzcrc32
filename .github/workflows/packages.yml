@@ -11,37 +11,40 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-22.04,     target: linux-x86_64, machine: x86_64 }
-          - { os: ubuntu-22.04-arm, target: linux-arm64,  machine: aarch64 }
+          - { os: ubuntu-24.04,     target: linux-x86_64, machine: x86_64 }
+          - { os: ubuntu-24.04-arm, target: linux-arm64,  machine: aarch64 }
           - { os: macos-15-intel,   target: macos-x86_64, machine: x86_64 }
-          - { os: macos-15,         target: macos-arm64,  machine: arm64 }
+          - { os: macos-latest,     target: macos-arm64,  machine: arm64 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Check native architecture
+        run: test "$(uname -m)" = "${{ matrix.machine }}"
+      - name: Build and test a static Linux executable
+        if: runner.os == 'Linux'
+        run: |
+          mkdir build
+          docker run --rm -v "$PWD:/src:ro" -v "$PWD/build:/build" alpine:3.22 \
+            sh -ec 'apk add --no-cache build-base cmake python3 zlib-dev zlib-static
+                    sh /src/scripts/linux-static.sh'
       - uses: actions/setup-python@v5
+        if: runner.os == 'macOS'
         with:
           python-version: '3.12'
-      - name: Build and test on the target architecture
-        shell: bash
+      - name: Build and test a macOS executable
+        if: runner.os == 'macOS'
+        env:
+          MACOSX_DEPLOYMENT_TARGET: '11.0'
         run: |
-          set -euo pipefail
-          test "$(uname -m)" = "${{ matrix.machine }}"
-          if [[ "$RUNNER_OS" = macOS ]]; then
-            export MACOSX_DEPLOYMENT_TARGET=11.0
-          fi
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
           cmake --build build --parallel
           ctest --test-dir build --output-on-failure
-          if [[ "$RUNNER_OS" = macOS ]]; then
-            otool -L build/gzcrc32 | tee dependencies
-            if grep -E '^[[:space:]]+/' dependencies | grep -Ev '/usr/lib/|/System/Library/'; then
-              exit 1
-            fi
-          else
-            ldd build/gzcrc32
+          otool -L build/gzcrc32 | tee dependencies
+          if grep -E '^[[:space:]]+/' dependencies | grep -Ev '/usr/lib/|/System/Library/'; then
+            exit 1
           fi
       - name: Package and smoke-test the extracted executable
         shell: bash
@@ -52,6 +55,9 @@ jobs:
           name="gzcrc32-$version-${{ matrix.target }}"
           mkdir "$name" check
           cp build/gzcrc32 LICENSE THIRD_PARTY.md "$name/"
+          if [[ "$RUNNER_OS" = Linux ]]; then
+            cp licenses/musl-COPYRIGHT build/zlib-LICENSE "$name/"
+          fi
           COPYFILE_DISABLE=1 tar -czf "$name.tar.gz" "$name"
           tar -xzf "$name.tar.gz" -C check
           exe="check/$name/gzcrc32"
@@ -59,6 +65,11 @@ jobs:
           printf 123456789 | gzip -c > check/input.gz
           test "$("$exe" check/input.gz)" = "3421780262 9"
           test "$("$exe" -t 2 --verify check/input.gz)" = "3421780262 9"
+          if [[ "$RUNNER_OS" = Linux ]]; then
+            output=$(docker run --rm --network none -v "$PWD/check:/in:ro" \
+              ubuntu:18.04 "/in/$name/gzcrc32" -t 2 --verify /in/input.gz)
+            test "$output" = "3421780262 9"
+          fi
           shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256"
       - uses: actions/upload-artifact@v4
         with:

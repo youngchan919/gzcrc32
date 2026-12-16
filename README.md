@@ -59,8 +59,13 @@ Both modes report one CRC-32 and byte count for the members in input order.
 ## Install a binary
 
 Choose a [release archive](https://github.com/youngchan919/gzcrc32/releases/latest)
-using `uname -sm`. Linux builds target Ubuntu 22.04 with glibc, libstdc++
-and zlib. macOS builds target macOS 11 or later and use system libraries.
+using `uname -sm`. **Linux release binaries from v0.3.1 are fully static.**
+Copy the extracted executable to a machine of the same architecture.
+It includes musl, zlib and the C++ runtime, so the host needs no glibc,
+libstdc++ or zlib installation. The release tests include Ubuntu 18.04
+containers. These share the runner's kernel and do not test old kernels.
+
+macOS builds target macOS 11 or later and use system libraries.
 They are not signed with an Apple Developer ID or notarized.
 
 | System | Archive suffix |
@@ -74,7 +79,7 @@ Download the archive and `SHA256SUMS` to the same directory. For example,
 on Linux x86_64, run the following after checking the version.
 
 ```sh
-pkg=gzcrc32-0.3.0-linux-x86_64
+pkg=gzcrc32-0.3.1-linux-x86_64
 grep -F "  $pkg.tar.gz" SHA256SUMS | shasum -a 256 -c - &&
   tar -xzf "$pkg.tar.gz" &&
   "./$pkg/gzcrc32" --version
@@ -101,6 +106,24 @@ to build without Python. On Windows x64 with Visual Studio and vcpkg, see
 the [CI configuration](.github/workflows/ci.yml) for the toolchain command.
 Multi-configuration generators need `--config Release` for the build and
 `-C Release` for CTest.
+
+### Rebuild the static Linux executable
+
+The normal CMake build uses the system toolchain. To reproduce the Linux
+release build with Docker, run this from the source directory on x86-64 or
+ARM64. Use an empty build directory. The executable is `build-static/gzcrc32`.
+
+```sh
+mkdir build-static
+docker run --rm -v "$PWD:/src:ro" -v "$PWD/build-static:/build" alpine:3.22 \
+  sh -ec 'apk add --no-cache build-base cmake python3 zlib-dev zlib-static
+          sh /src/scripts/linux-static.sh'
+```
+
+The script sets a 1 MiB thread stack for musl to accommodate the DEFLATE
+tables, checks the ELF for dynamic dependencies and runs CTest.
+When redistributing the executable, include the licenses listed in
+[THIRD_PARTY.md](THIRD_PARTY.md).
 
 ## Use
 

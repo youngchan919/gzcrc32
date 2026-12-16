@@ -18,6 +18,17 @@ fixtures when available. Command-line gzip encoders, GNU coreutils and GNU
 time are optional test or benchmark programs invoked as separate processes. They are
 not distributed with the project. All fixtures and timed inputs are generated.
 
+## Static Linux archives
+
+The official Linux binaries from 0.3.1 link musl, zlib, libstdc++ and
+libgcc statically using Alpine Linux and GCC. Each archive includes
+`LICENSE` for gzcrc32, `musl-COPYRIGHT` from musl 1.2.5
+(`licenses/musl-COPYRIGHT` in the source tree), and `zlib-LICENSE` from
+the installed zlib header. The GCC runtime libraries are distributed
+under the [GPLv3](https://www.gnu.org/licenses/gpl-3.0.html) with the
+[GCC Runtime Library Exception](https://www.gnu.org/licenses/gcc-exception-3.1.html).
+The macOS archives use system libraries.
+
 ## Parallel decoding references
 
 The scheduling and decoding code is original C++17. The design draws on
