@@ -6,6 +6,10 @@
 #include <cstring>
 #include <stdexcept>
 #include <vector>
+#include <sys/stat.h>
+#ifdef _WIN32
+#include <io.h>
+#endif
 
 namespace gz {
 using std::uint8_t;
@@ -19,20 +23,33 @@ inline void add(uint64_t& value, uint64_t delta) {
     value += delta;
 }
 
-// At most seven bytes of lookahead survive a refill. A successful read
+// At most seven bytes of lookahead survive a refill. A successful read or seek
 // reserves the offset range for all subsequent consumes of that buffer.
 class Reader {
     FILE* file;
     std::vector<uint8_t> buf;
     size_t pos = 0, end = 0;
-    uint64_t fetched = 0;
+    uint64_t fetched = 0; // logical end of the buffer, including seeks
+    const bool regular;
+    static constexpr size_t probe = READ_CHUNK < 64 ? READ_CHUNK : 64;
+    size_t chunk;
+
+    static bool is_regular(FILE* f) {
+#ifdef _WIN32
+        struct _stat64 s{};
+        return _fstat64(_fileno(f), &s) == 0 && (s.st_mode & _S_IFMT) == _S_IFREG;
+#else
+        struct stat s{};
+        return fstat(fileno(f), &s) == 0 && S_ISREG(s.st_mode);
+#endif
+    }
 
     bool refill(size_t need) {
         end -= pos;
         std::memmove(buf.data(), data(), end);
         pos = 0;
         while (end < need) {
-            size_t n = std::fread(buf.data() + end, 1, READ_CHUNK, file);
+            size_t n = std::fread(buf.data() + end, 1, chunk, file);
             if (std::ferror(file)) throw std::runtime_error("input read error");
             if (!n) return false;
             add(fetched, n);
@@ -41,7 +58,9 @@ class Reader {
         return true;
     }
 public:
-    explicit Reader(FILE* f) : file(f), buf(READ_CHUNK + 7) {}
+    explicit Reader(FILE* f) : file(f), buf(READ_CHUNK + 7),
+        regular(is_regular(f)), chunk(regular ? probe : READ_CHUNK) {}
+    void stream_body() { chunk = READ_CHUNK; }
     uint64_t offset() const { return fetched - available(); }
     size_t available() const { return end - pos; }
     uint8_t* data() { return buf.data() + pos; }
@@ -60,6 +79,30 @@ public:
         for (unsigned i = 0; i < bytes; ++i)
             value |= uint32_t(byte()) << (8 * i);
         return value;
+    }
+    // Only for members with an explicit payload span. The caller must
+    // read the trailer afterwards, even when a seek beyond EOF succeeds.
+    void skip_payload(uint32_t n) {
+        if (n <= available()) {
+            consume(n);
+            return;
+        }
+        auto delta = n - uint32_t(available());
+        if (!regular || delta < 4096) {
+            stream_body();
+            skip(n);
+            return;
+        }
+        // stdio's position already includes our unread buffer.
+#ifdef _WIN32
+        int rc = _fseeki64(file, delta, SEEK_CUR);
+#else
+        int rc = fseeko(file, static_cast<off_t>(delta), SEEK_CUR);
+#endif
+        if (rc != 0) throw std::runtime_error("input seek error");
+        add(fetched, delta);
+        pos = end = 0;
+        chunk = probe; // trailer and next header, without pulling in another body
     }
     void skip(size_t n) {
         while (n) {

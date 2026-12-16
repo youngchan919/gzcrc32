@@ -1,5 +1,16 @@
 # Release notes
 
+## 0.2.0 — unreleased
+
+- Automatically detect BGZF and eligible Python pgzip and mgzip members
+  in the default command, including mixed streams and pipes.
+- **Quick mode trusts stored CRCs and now also trusts recognized size
+  metadata when skipping DEFLATE.** It can miss malformed bodies and
+  return an incorrect result if metadata is wrong. Use `--verify` to
+  decompress every member and check its CRC, actual length and declared span.
+- Keep the DEFLATE scanner for ordinary gzip and any indexed member where
+  the original length might wrap. No new command-line flag is needed.
+
 ## 0.1.0 — unreleased
 
 **Quick mode trusts stored trailer CRCs.** It can return the previous result

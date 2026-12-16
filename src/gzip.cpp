@@ -3,7 +3,67 @@
 
 namespace gz {
 namespace {
-void header(Reader& in) {
+enum class Layout { ordinary, bgzf, pgzip, mgzip };
+
+struct Hint {
+    Layout layout = Layout::ordinary;
+    uint32_t length = 0;
+
+    uint32_t payload(uint64_t header_bytes) const {
+        if (layout == Layout::ordinary) return 0;
+        if (layout == Layout::mgzip) {
+            if (length < 2) throw std::runtime_error("invalid MZ payload length");
+            return length;
+        }
+        // BC and IG include the full variable-sized header and trailer.
+        if (length < 10 || header_bytes > length - 10)
+            throw std::runtime_error("member too small for header, body and trailer");
+        return length - uint32_t(header_bytes) - 8;
+    }
+};
+
+// Walk bounded RFC 1952 subfields. Opaque extras are legal in the wild.
+// Neither an embedded signature nor a partial match authorizes skipping.
+template<class Field>
+Hint extra(Field& byte) {
+    auto little = [&](unsigned n) {
+        uint32_t value = 0;
+        for (unsigned i = 0; i < n; ++i) value |= uint32_t(byte()) << (8 * i);
+        return value;
+    };
+    const unsigned xlen = little(2);
+    unsigned left = xlen;
+    Hint hint;
+    while (left >= 4) {
+        const auto a = byte();
+        const auto b = byte();
+        const unsigned n = little(2);
+        left -= 4;
+        if (n > left) {
+            for (unsigned i = 0; i < left; ++i) byte();
+            return {};
+        }
+        if (a == 'B' && b == 'C' && n == 2) {
+            if (hint.layout != Layout::ordinary)
+                throw std::runtime_error("duplicate BGZF size field");
+            hint = {Layout::bgzf, little(2) + 1};
+        } else if (xlen == 8 && n == 4 && a == 'I' && b == 'G') {
+            hint = {Layout::pgzip, little(4)};
+        } else if (xlen == 8 && n == 4 && a == 'M' && b == 'Z') {
+            hint = {Layout::mgzip, little(4)};
+        } else {
+            for (unsigned i = 0; i < n; ++i) byte();
+        }
+        left -= n;
+    }
+    if (left) {
+        for (unsigned i = 0; i < left; ++i) byte();
+        return {};
+    }
+    return hint;
+}
+
+Hint header(Reader& in) {
     in.require(8);
     const auto* p = in.data();
     if (p[0] != 31 || p[1] != 139) throw std::runtime_error("expected gzip magic");
@@ -19,35 +79,24 @@ void header(Reader& in) {
     };
     field(); // XFL
     field(); // OS
-    if (flags & 4) {
-        unsigned length = field();
-        length |= unsigned(field()) << 8;
-        for (unsigned i = 0; i < length; ++i) field();
-    }
+    Hint hint;
+    if (flags & 4) hint = extra(field);
     for (unsigned mask : {8u, 16u}) {
         if (flags & mask) while (field() != 0) {}
     }
     if ((flags & 2) && in.little(2) != (crc & 0xffff))
         throw std::runtime_error("header CRC mismatch");
+    return hint;
 }
 
-Result quick(Reader& in) {
-    header(in);
-    uint64_t size = scan(in);
-    uint32_t crc = in.little(4);
-    if (in.little(4) != uint32_t(size)) throw std::runtime_error("ISIZE mismatch");
-    if (!size && crc) throw std::runtime_error("nonzero CRC for empty member");
-    return {crc, size};
-}
-
-// zlib validates the gzip header, payload CRC and ISIZE. Its total_out
-// can wrap on LLP64, so account for each output buffer independently.
+// Inflate raw DEFLATE after parsing the common header. Count each output
+// buffer independently of zlib's platform-dependent total_out.
 class Verifier {
     z_stream stream{};
     std::vector<uint8_t> output;
 public:
     explicit Verifier(bool active) : output(active ? 131072 : 0) {
-        if (active && inflateInit2(&stream, 31) != Z_OK)
+        if (active && inflateInit2(&stream, -15) != Z_OK)
             throw std::runtime_error("cannot initialize zlib");
     }
     ~Verifier() { if (stream.state) inflateEnd(&stream); }
@@ -56,7 +105,7 @@ public:
 
     Result read(Reader& in) {
         if (inflateReset(&stream) != Z_OK) throw std::runtime_error("zlib reset failed");
-        uint64_t size = 0;
+        Result result;
         for (;;) {
             in.require(1);
             auto count = static_cast<uInt>(in.available());
@@ -66,13 +115,51 @@ public:
             stream.avail_out = static_cast<uInt>(output.size());
             int ret = inflate(&stream, Z_NO_FLUSH);
             in.consume(count - stream.avail_in);
-            add(size, output.size() - stream.avail_out);
-            if (ret == Z_STREAM_END) return {uint32_t(stream.adler), size};
+            auto produced = static_cast<uInt>(output.size()) - stream.avail_out;
+            add(result.size, produced);
+            result.crc = uint32_t(crc32(result.crc, output.data(), produced));
+            if (ret == Z_STREAM_END) return result;
             if (ret != Z_OK)
                 throw std::runtime_error(stream.msg ? stream.msg : "inflate failed");
         }
     }
 };
+
+Result read_member(Reader& in, Verifier* verify) {
+    const auto start = in.offset();
+    const Hint hint = header(in);
+    const auto body = in.offset();
+    const auto span = hint.payload(body - start);
+
+    // At most 258 output bytes per two input bits (one length code and
+    // one distance code). Thus even IG/MZ can use ISIZE if wrap is impossible.
+    const uint64_t bound = uint64_t(span) * 1032;
+    const bool skip = !verify && span && bound <= UINT32_MAX;
+    Result result;
+    if (skip) {
+        in.skip_payload(span);
+    } else {
+        in.stream_body();
+        if (verify) result = verify->read(in);
+        else result.size = scan(in);
+        if (span && in.offset() - body != span)
+            throw std::runtime_error("compressed size disagrees with extra field");
+    }
+
+    const auto crc = in.little(4);
+    const auto isize = in.little(4);
+    if (skip) {
+        if (isize > bound) throw std::runtime_error("impossible expansion size");
+        result.size = isize;
+    } else if (isize != uint32_t(result.size)) {
+        throw std::runtime_error("ISIZE mismatch");
+    }
+    if (hint.layout == Layout::bgzf && result.size > 65536)
+        throw std::runtime_error("BGZF block exceeds 64 KiB");
+    if (!result.size && crc) throw std::runtime_error("nonzero CRC for empty member");
+    if (verify && result.crc != crc) throw std::runtime_error("payload CRC mismatch");
+    return {crc, result.size};
+}
 }
 
 Result query(Reader& in, bool verify, uint64_t& member) {
@@ -80,7 +167,7 @@ Result query(Reader& in, bool verify, uint64_t& member) {
     Result total;
     do {
         add(member, 1);
-        Result part = verify ? verifier.read(in) : quick(in);
+        Result part = read_member(in, verify ? &verifier : nullptr);
         add(total.size, part.size);
         total.crc = combine(total.crc, part);
     } while (in.more());

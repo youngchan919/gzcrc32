@@ -11,7 +11,8 @@
 
 namespace {
 constexpr char help[] = R"(Usage: gzcrc32 [--verify] FILE.gz | -
-Quick mode trusts stored trailer CRCs. Corrupt payloads can go undetected.
+Quick mode trusts stored CRCs. For eligible BGZF, pgzip and mgzip members
+it also trusts sizes and skips DEFLATE. Corruption may go undetected.
 --verify decompresses all members and checks their CRCs and lengths.
 Print the decimal CRC-32 and uncompressed byte count for the entire stream.
 Use - for stdin. Trailing bytes (including zero padding) are errors.

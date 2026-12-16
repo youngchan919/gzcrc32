@@ -3,8 +3,9 @@
 Get one decimal CRC-32 and the full uncompressed byte count of a gzip stream,
 even when it contains multiple members or a member exceeds 4 GiB.
 
-**Quick mode trusts the CRCs in the gzip trailers.** A damaged payload can
-still produce the old answer. Use `--verify` or `gzip -t` to check the data.
+**Quick mode trusts trailer CRCs. It also trusts sizes for eligible BGZF,
+pgzip and mgzip members.** Damage can go unnoticed and incorrect metadata
+can give an incorrect summary. Use `--verify` to recompute CRCs and lengths.
 Equal CRCs and lengths can collide. They do not prove byte identity or
 authenticity.
 
@@ -34,6 +35,7 @@ Multi-configuration generators need `--config Release` for the build and
 
 ```sh
 gzcrc32 original.gz
+gzcrc32 sample.bgz
 gzcrc32 --verify restored.gz
 cat part1.gz part2.gz | gzcrc32 -
 gzcrc32 -- -leading-dash.gz
@@ -47,14 +49,24 @@ usage. The program delays output until the entire input succeeds. Diagnostics
 on stderr identify the one-based member and zero-based compressed offset
 near detection when available.
 
-* Use the default for a fast summary of previously checked data. The scanner
-  decodes DEFLATE instructions, checks distances, counts literals and matches,
-  and skips stored payloads. It checks each length modulo 2³² against ISIZE.
-  It never reconstructs the uncompressed contents.
-* Use `--verify` for untrusted or changed files. zlib inflates every member
-  into a reusable buffer, checks its CRC and length and supplies the computed
-  member CRC. Both modes combine CRCs in order using the **full length of the
-  member being appended**. The last trailer alone describes only one member.
+### Automatic selection
+
+Run the same command for every file. Quick mode checks the header of
+**each member** independently, including on stdin. File extensions and
+embedded gzip magic bytes do not determine the path. Mixed streams work.
+
+| Member | Default behavior |
+|---|---|
+| BGZF (bgzip) | Read the `BC` subfield, skip the payload, read CRC and ISIZE. Enforce the 64 KiB block limits. |
+| Python pgzip or mgzip | Use `IG` or `MZ` sizes when the compressed span rules out ISIZE wraparound. Otherwise scan DEFLATE. |
+| Ordinary gzip, pigz, igzip and unknown extras | Scan DEFLATE, check distances, count expanded bytes and compare the low 32 bits with ISIZE. |
+
+The default never reconstructs the original bytes. Skipped bodies receive
+no DEFLATE validation. Even a plausible but incorrect ISIZE can be accepted.
+For untrusted or changed files, `--verify` always inflates every member,
+computes its CRC and length, and checks recognized compressed sizes.
+Both modes combine CRCs in order using the **full length of the member
+being appended**. The last trailer alone describes only one member.
 
 Both modes require at least one member. Empty members are fine. Truncation,
 bad header checksums, nonzero CRCs for empty members and any trailing bytes
@@ -64,9 +76,9 @@ symbols. RFC 1951 provides space for 32 but reserves symbols 30 and 31.
 See [implementation and validation](docs/validation.md) for edge cases.
 
 Memory usage is bounded independently of member count and output size.
-Both paths read the full compressed stream. CPU time depends on the block
-layout and number of instructions. Full verification also processes every
-expanded byte. Counters are unsigned 64-bit and reject overflow.
+For eligible members, quick mode seeks over larger bodies on regular files
+and consumes buffered data or pipe input without decoding it. Full verification
+reads the whole stream and processes every expanded byte. Counters are unsigned 64-bit and reject overflow.
 
 ## Cross-check the result
 
@@ -84,7 +96,7 @@ trailing-data policy of this tool.
 
 ## Further reading
 
-- [Measured results, commands and raw timings](bench/README.md)
+- [0.1.0 baseline, commands and raw timings](bench/README.md)
 - [Validation and large-file regressions](docs/validation.md)
 - [Draft release notes](CHANGELOG.md)
 - [MIT license](LICENSE) and [third-party dependencies](THIRD_PARTY.md)

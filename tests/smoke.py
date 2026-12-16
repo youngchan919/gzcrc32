@@ -58,6 +58,11 @@ if "--large" in sys.argv:
     assert int.from_bytes(middle[-4:], "little") == 1
     large_stream = gz(b"A") + middle + gz(b"C")
     check(large_stream, b"1550353479 4294967299\n")
+    # MZ gives the compressed payload size, but the expanded size can
+    # still wrap. The quick path must scan this member, even with a hint.
+    hint = b"\x08\0MZ\x04\0" + (len(middle) - 18).to_bytes(4, "little")
+    indexed = middle[:3] + b"\x04" + middle[4:10] + hint + middle[10:]
+    check(gz(b"A") + indexed + gz(b"C"), b"1550353479 4294967299\n")
     assert subprocess.check_output([exe, "--verify", "-"], input=large_stream,
                                    timeout=180) == b"1550353479 4294967299\n"
 print("passed")

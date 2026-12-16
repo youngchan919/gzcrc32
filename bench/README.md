@@ -1,5 +1,8 @@
 # How much work does scanning save?
 
+These measurements are for **0.1.0** and ordinary gzip only. They predate
+automatic metadata selection and the updated verification path in 0.2.0.
+
 The main comparison is **quick versus --verify**, two single-threaded
 paths in the same release executable. On synthetic FASTQ, quick saved
 54 ms per 64 MiB at the median. On the same log bytes encoded as one

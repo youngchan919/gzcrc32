@@ -13,6 +13,7 @@ for any copy of zlib included in a binary distribution. This source distribution
 does not ship zlib.
 
 CMake and a C++17 compiler build the program. Python 3.9+ and its standard
-library run the tests. External gzip encoders, GNU coreutils and GNU time are
-optional test or benchmark programs invoked as separate processes. They are
+library run the tests. The optional Python pgzip and mgzip packages generate interoperability
+fixtures when available. Command-line gzip encoders, GNU coreutils and GNU
+time are optional test or benchmark programs invoked as separate processes. They are
 not distributed with the project. All fixtures and timed inputs are generated.
