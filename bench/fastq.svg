@@ -1,14 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="900" height="304" viewBox="0 0 900 304" role="img" aria-labelledby="title desc">
   <title id="title">Time to get the CRC-32 and byte count of 1 GiB of synthetic FASTQ</title>
-  <desc id="desc">Median of seven warm runs. Quick queries took 4.19 s on one thread and 2.40 s on four. Full verification took 5.47 s on one thread. The GNU gzip and cksum pipeline took 17.20 s.</desc>
+  <desc id="desc">Median of seven warm runs on 1 GiB of synthetic FASTQ. gzcrc32 4.19 s (4.10×), gzcrc32 -t 4 2.40 s (7.16×), gzcrc32 --verify 5.47 s (3.14×), GNU pipeline 17.20 s (1.00×). Speedups are relative to gzip piped to cksum.</desc>
   <rect x="0.5" y="0.5" width="899" height="303" rx="12" fill="#f8fafc" stroke="#d6dfe6"/>
   <g font-family="DejaVu Sans, sans-serif" fill="#152e40">
     <text x="26" y="39" font-size="23" font-weight="bold">1 GiB of synthetic FASTQ</text>
-    <text x="874" y="38" font-size="16" text-anchor="end" fill="#445d70">Median of 7 runs · Lower is better</text>
+    <text x="874" y="38" font-size="16" text-anchor="end" fill="#445d70">Median of 7 runs · Speedup vs. GNU pipeline</text>
     <path d="M26 58H874 M26 174H874" stroke="#d6dfe6"/>
     <g font-size="13" font-weight="bold" letter-spacing="1.3">
       <text x="26" y="82" fill="#00695f">QUICK QUERY</text>
       <text x="26" y="199" fill="#405975">FULL DECOMPRESSION</text>
+    </g>
+    <g font-size="13" font-weight="bold" letter-spacing="1" text-anchor="end" fill="#445d70">
+      <text x="758" y="82">TIME</text>
+      <text x="874" y="82">SPEEDUP</text>
     </g>
     <g font-size="17" font-family="DejaVu Sans Mono, monospace">
       <text x="26" y="113">gzcrc32</text>
@@ -16,19 +20,25 @@
       <text x="26" y="230">gzcrc32 --verify</text>
       <text x="26" y="269">gzip -dc | cksum -a crc32b</text>
     </g>
-    <g fill="#008675">
-      <rect x="320" y="96" width="110.71" height="23" rx="3"/>
-      <rect x="320" y="135" width="63.39" height="23" rx="3"/>
+    <g font-size="17" font-weight="bold" text-anchor="end">
+      <rect x="320" y="96" width="81.93" height="23" rx="3" fill="#008675"/>
+      <text x="758" y="113">4.19 s</text>
+      <text x="874" y="113" fill="#00695f">4.10×</text>
     </g>
-    <g fill="#617894">
-      <rect x="320" y="213" width="144.47" height="23" rx="3"/>
-      <rect x="320" y="252" width="454.00" height="23" rx="3"/>
+    <g font-size="17" font-weight="bold" text-anchor="end">
+      <rect x="320" y="135" width="46.92" height="23" rx="3" fill="#008675"/>
+      <text x="758" y="152">2.40 s</text>
+      <text x="874" y="152" fill="#00695f">7.16×</text>
     </g>
-    <g font-size="17" font-weight="bold">
-      <text x="442.71" y="113">4.19 s</text>
-      <text x="395.39" y="152">2.40 s</text>
-      <text x="476.47" y="230">5.47 s</text>
-      <text x="786.00" y="269">17.20 s</text>
+    <g font-size="17" font-weight="bold" text-anchor="end">
+      <rect x="320" y="213" width="106.92" height="23" rx="3" fill="#617894"/>
+      <text x="758" y="230">5.47 s</text>
+      <text x="874" y="230" fill="#405975">3.14×</text>
+    </g>
+    <g font-size="17" font-weight="bold" text-anchor="end">
+      <rect x="320" y="252" width="336.00" height="23" rx="3" fill="#617894"/>
+      <text x="758" y="269">17.20 s</text>
+      <text x="874" y="269" fill="#405975">1.00×</text>
     </g>
   </g>
 </svg>

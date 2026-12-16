@@ -15,7 +15,7 @@ $ printf 123456789 | gzip -c | gzcrc32 -
 
 ## How long does a query take?
 
-![Median of seven warm runs on 1 GiB of synthetic FASTQ. Quick queries took 4.19 s on one thread and 2.40 s on four. Full verification took 5.47 s on one thread. The GNU gzip and cksum pipeline took 17.20 s.](bench/fastq.svg)
+![Median of seven warm runs on 1 GiB of synthetic FASTQ. gzcrc32 4.19 s (4.10×), gzcrc32 -t 4 2.40 s (7.16×), gzcrc32 --verify 5.47 s (3.14×), GNU pipeline 17.20 s (1.00×). Speedups are relative to gzip piped to cksum.](bench/fastq.svg)
 
 All four commands returned `4138245488 1073741824` for the same 313.6 MiB
 gzip file (1 GiB of synthetic FASTQ, one member, no index). The quick
@@ -153,7 +153,7 @@ trailing-data policy of this tool.
 
 ## Further reading
 
-- [0.1.0 baseline, commands and raw timings](bench/README.md)
+- [Benchmark results, commands and raw timings](bench/README.md)
 - [Validation and large-file regressions](docs/validation.md)
 - [Draft release notes](CHANGELOG.md)
 - [MIT license](LICENSE) and [third-party dependencies](THIRD_PARTY.md)
