@@ -13,6 +13,8 @@ $ printf 123456789 | gzip -c | gzcrc32 -
 3421780262 9
 ```
 
+[Download Linux and macOS binaries](https://github.com/youngchan919/gzcrc32/releases/latest) · [Installation](#install-a-binary) · [Build from source](#build-and-test)
+
 ## How long does a query take?
 
 ![Median of seven warm runs on 1 GiB of synthetic FASTQ. gzcrc32 4.19 s (4.10×), gzcrc32 -t 4 2.40 s (7.16×), gzcrc32 --verify 5.47 s (3.14×), GNU pipeline 17.20 s (1.00×). Speedups are relative to gzip piped to cksum.](bench/fastq.svg)
@@ -54,6 +56,35 @@ Both modes report one CRC-32 and byte count for the members in input order.
   [independent cross-check](#cross-check-the-result). A matching summary
   alone is insufficient grounds to delete an original.
 
+## Install a binary
+
+Choose a [release archive](https://github.com/youngchan919/gzcrc32/releases/latest)
+using `uname -sm`. Linux builds target Ubuntu 22.04 with glibc, libstdc++
+and zlib. macOS builds target macOS 11 or later and use system libraries.
+They are not signed with an Apple Developer ID or notarized.
+
+| System | Archive suffix |
+|---|---|
+| Linux x86_64 | `linux-x86_64.tar.gz` |
+| Linux aarch64 | `linux-arm64.tar.gz` |
+| Darwin arm64 (Apple silicon) | `macos-arm64.tar.gz` |
+| Darwin x86_64 (Intel) | `macos-x86_64.tar.gz` |
+
+Download the archive and `SHA256SUMS` to the same directory. For example,
+on Linux x86_64, run the following after checking the version.
+
+```sh
+pkg=gzcrc32-0.3.0-linux-x86_64
+grep -F "  $pkg.tar.gz" SHA256SUMS | shasum -a 256 -c - &&
+  tar -xzf "$pkg.tar.gz" &&
+  "./$pkg/gzcrc32" --version
+```
+
+On Linux, `sha256sum -c -` also works. To install for your user, run
+`mkdir -p "$HOME/.local/bin"` and
+`install -m 755 "$pkg/gzcrc32" "$HOME/.local/bin/gzcrc32"`.
+Include that directory in your `PATH`.
+
 ## Build and test
 
 Use CMake 3.16+, a C++17 compiler and zlib development files. Tests also
@@ -69,7 +100,7 @@ Run `./build/gzcrc32 --help` or install with
 to build without Python. On Windows x64 with Visual Studio and vcpkg, see
 the [CI configuration](.github/workflows/ci.yml) for the toolchain command.
 Multi-configuration generators need `--config Release` for the build and
-`-C Release` for CTest. Only Linux x86-64 has been exercised locally.
+`-C Release` for CTest.
 
 ## Use
 
@@ -155,5 +186,5 @@ trailing-data policy of this tool.
 
 - [Benchmark results, commands and raw timings](bench/README.md)
 - [Validation and large-file regressions](docs/validation.md)
-- [Draft release notes](CHANGELOG.md)
+- [Release notes](CHANGELOG.md)
 - [MIT license](LICENSE) and [third-party dependencies](THIRD_PARTY.md)

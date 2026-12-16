@@ -1,6 +1,9 @@
 # Release notes
 
-## 0.3.0 — unreleased
+## [0.3.0](https://github.com/youngchan919/gzcrc32/releases/tag/v0.3.0)
+
+First public release. Includes the features from the earlier development
+versions below and prebuilt Linux and macOS archives for x86-64 and ARM64.
 
 - Add `-t N` for a parallel DEFLATE scan or full verification on regular
   files, including a single gzip member. Keep stdin sequential.
@@ -11,7 +14,7 @@
   Use `--verify` to compute and check the payload CRC and length.
   See [parallel processing](docs/parallel.md) for memory and fallback rules.
 
-## 0.2.0 — unreleased
+## 0.2.0 — development version
 
 - Automatically detect BGZF and eligible Python pgzip and mgzip members
   in the default command, including mixed streams and pipes.
@@ -22,7 +25,7 @@
 - Keep the DEFLATE scanner for ordinary gzip and any indexed member where
   the original length might wrap. No new command-line flag is needed.
 
-## 0.1.0 — unreleased
+## 0.1.0 — development version
 
 **Quick mode trusts stored trailer CRCs.** It can return the previous result
 for damaged data. Use `--verify` to check the payload. A matching CRC and
@@ -33,6 +36,3 @@ length cannot establish byte identity.
   members larger than 4 GiB. Accept a file path or standard input.
 - Reject malformed structures, length mismatches and trailing bytes.
 - Offer streaming zlib verification and [reproducible benchmarks](bench/README.md).
-
-Linux x86-64 has been tested locally. Windows x64 and macOS builds await
-CI results. No binary distributions are included.

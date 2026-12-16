@@ -71,7 +71,8 @@ encoder checks ran with gzip 1.13, pigz 2.8, bgzip 1.21 and igzip 2.31.1.
 The optional metadata tests also ran with pgzip 0.4.0 and mgzip 0.2.5
 available on the Python import path.
 Windows x64, macOS, 32-bit systems and big-endian targets have no local
-test result. The CI configuration has not run on a remote service.
+test result. [GitHub Actions](https://github.com/youngchan919/gzcrc32/actions/runs/49764380293)
+also passed on Linux, macOS and Windows for commit `3670567`.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
