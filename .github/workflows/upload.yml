@@ -1,0 +1,62 @@
+name: Attach archives to a draft release
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful "Build release archives" run ID on main
+        required: true
+        type: string
+      tag:
+        description: Draft release tag (vX.Y.Z) targeting the same commit SHA
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  attach:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ inputs.run_id }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Match the build to the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID" > run.json
+          jq -e '.head_repository.full_name == env.GH_REPO and
+                 .path == ".github/workflows/packages.yml" and
+                 .event == "workflow_dispatch" and .head_branch == "main" and
+                 .conclusion == "success"' run.json
+          gh release view "$TAG" --json isDraft,targetCommitish,assets > draft.json
+          jq -e --arg sha "$(jq -r .head_sha run.json)" \
+            '.isDraft and .targetCommitish == $sha and (.assets | length == 0)' draft.json
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.run_id }}
+          path: packages
+      - name: Check all four packages and upload without publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir assets
+          for target in linux-arm64 linux-x86_64 macos-arm64 macos-x86_64; do
+            file="gzcrc32-${TAG#v}-$target.tar.gz"
+            cp "packages/$target/$file" assets/
+            (cd assets && sha256sum "$file") > computed
+            cmp computed "packages/$target/$file.sha256"
+            cat computed >> assets/SHA256SUMS
+          done
+          gh release upload "$TAG" assets/*.tar.gz assets/SHA256SUMS
