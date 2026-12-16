@@ -1,10 +1,11 @@
 #pragma once
 
-#include <algorithm>
+#include "random.hpp"
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <stdexcept>
+#include <memory>
 #include <vector>
 #include <sys/stat.h>
 #ifdef _WIN32
@@ -27,7 +28,9 @@ inline void add(uint64_t& value, uint64_t delta) {
 // reserves the offset range for all subsequent consumes of that buffer.
 class Reader {
     FILE* file;
-    std::vector<uint8_t> buf;
+    Source* source = nullptr;
+    uint64_t limit = UINT64_MAX;
+    std::unique_ptr<uint8_t[]> buf{new uint8_t[READ_CHUNK + 7]};
     size_t pos = 0, end = 0;
     uint64_t fetched = 0; // logical end of the buffer, including seeks
     const bool regular;
@@ -46,11 +49,18 @@ class Reader {
 
     bool refill(size_t need) {
         end -= pos;
-        std::memmove(buf.data(), data(), end);
+        std::memmove(buf.get(), data(), end);
         pos = 0;
         while (end < need) {
-            size_t n = std::fread(buf.data() + end, 1, chunk, file);
-            if (std::ferror(file)) throw std::runtime_error("input read error");
+            size_t n;
+            if (source) {
+                if (fetched >= limit) return false;
+                n = source->read(fetched, buf.get() + end,
+                                 size_t(std::min<uint64_t>(chunk, limit - fetched)));
+            } else {
+                n = std::fread(buf.get() + end, 1, chunk, file);
+                if (std::ferror(file)) throw std::runtime_error("input read error");
+            }
             if (!n) return false;
             add(fetched, n);
             end += n;
@@ -58,12 +68,25 @@ class Reader {
         return true;
     }
 public:
-    explicit Reader(FILE* f) : file(f), buf(READ_CHUNK + 7),
+    explicit Reader(FILE* f) : file(f),
         regular(is_regular(f)), chunk(regular ? probe : READ_CHUNK) {}
+    Reader(Source& f, uint64_t offset, uint64_t stop = UINT64_MAX)
+        : file(nullptr), source(&f), limit(stop),
+          fetched(offset), regular(true), chunk(READ_CHUNK) {}
+    void position(uint64_t offset) {
+        if (!source || offset > source->size) throw std::runtime_error("invalid input position");
+        if (offset <= fetched && fetched - offset <= end) {
+            pos = end - size_t(fetched - offset);
+        } else {
+            fetched = offset;
+            pos = end = 0;
+        }
+    }
+    void probe_header() { chunk = probe; }
     void stream_body() { chunk = READ_CHUNK; }
     uint64_t offset() const { return fetched - available(); }
     size_t available() const { return end - pos; }
-    uint8_t* data() { return buf.data() + pos; }
+    uint8_t* data() { return buf.get() + pos; }
     bool more() { return available() || refill(1); }
     void require(size_t need) {
         if (available() < need && !refill(need))
@@ -88,6 +111,10 @@ public:
             return;
         }
         auto delta = n - uint32_t(available());
+        if (source) {
+            position(fetched + delta);
+            return;
+        }
         if (!regular || delta < 4096) {
             stream_body();
             skip(n);

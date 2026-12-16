@@ -65,4 +65,11 @@ if "--large" in sys.argv:
     check(gz(b"A") + indexed + gz(b"C"), b"1550353479 4294967299\n")
     assert subprocess.check_output([exe, "--verify", "-"], input=large_stream,
                                    timeout=180) == b"1550353479 4294967299\n"
+    if "--parallel" in sys.argv:
+        with tempfile.TemporaryDirectory() as temp:
+            large_path = pathlib.Path(temp) / "large.gz"
+            large_path.write_bytes(large_stream)
+            for mode in ([], ["--verify"]):
+                assert subprocess.check_output([exe, "-t", "4", *mode, large_path],
+                                               timeout=300) == b"1550353479 4294967299\n"
 print("passed")

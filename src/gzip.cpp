@@ -1,4 +1,4 @@
-#include "gzip.hpp"
+#include "members.hpp"
 #include <zlib.h>
 
 namespace gz {
@@ -126,40 +126,47 @@ public:
 };
 
 Result read_member(Reader& in, Verifier* verify) {
-    const auto start = in.offset();
-    const Hint hint = header(in);
-    const auto body = in.offset();
-    const auto span = hint.payload(body - start);
-
-    // At most 258 output bytes per two input bits (one length code and
-    // one distance code). Thus even IG/MZ can use ISIZE if wrap is impossible.
-    const uint64_t bound = uint64_t(span) * 1032;
-    const bool skip = !verify && span && bound <= UINT32_MAX;
+    auto meta = inspect(in);
     Result result;
-    if (skip) {
-        in.skip_payload(span);
+    if (!verify && meta.skippable()) {
+        in.skip_payload(meta.span);
     } else {
         in.stream_body();
         if (verify) result = verify->read(in);
         else result.size = scan(in);
-        if (span && in.offset() - body != span)
-            throw std::runtime_error("compressed size disagrees with extra field");
     }
+    return meta.finish(in, result, verify != nullptr);
+}
+}
 
+Member inspect(Reader& in) {
+    const auto start = in.offset();
+    const auto hint = header(in);
+    return {in.offset(), hint.payload(in.offset() - start), hint.layout == Layout::bgzf};
+}
+
+Result full_body(Reader& in) {
+    Verifier verifier(true);
+    return verifier.read(in);
+}
+
+Result Member::finish(Reader& in, Result result, bool verify) const {
+    if (span && in.offset() - body != span)
+        throw std::runtime_error("compressed size disagrees with extra field");
+    const bool skip = !verify && skippable();
     const auto crc = in.little(4);
     const auto isize = in.little(4);
     if (skip) {
-        if (isize > bound) throw std::runtime_error("impossible expansion size");
+        if (isize > uint64_t(span) * 1032) throw std::runtime_error("impossible expansion size");
         result.size = isize;
     } else if (isize != uint32_t(result.size)) {
         throw std::runtime_error("ISIZE mismatch");
     }
-    if (hint.layout == Layout::bgzf && result.size > 65536)
+    if (bgzf && result.size > 65536)
         throw std::runtime_error("BGZF block exceeds 64 KiB");
     if (!result.size && crc) throw std::runtime_error("nonzero CRC for empty member");
     if (verify && result.crc != crc) throw std::runtime_error("payload CRC mismatch");
     return {crc, result.size};
-}
 }
 
 Result query(Reader& in, bool verify, uint64_t& member) {

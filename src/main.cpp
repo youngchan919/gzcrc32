@@ -1,4 +1,5 @@
-#include "gzip.hpp"
+#include "parallel.hpp"
+#include <charconv>
 #include <cinttypes>
 #include <csignal>
 #include <memory>
@@ -10,16 +11,21 @@
 #endif
 
 namespace {
-constexpr char help[] = R"(Usage: gzcrc32 [--verify] FILE.gz | -
+constexpr char help[] = R"(Usage: gzcrc32 [-t N] [--index PATH] [--verify] [--stats] FILE.gz | -
 Quick mode trusts stored CRCs. For eligible BGZF, pgzip and mgzip members
 it also trusts sizes and skips DEFLATE. Corruption may go undetected.
 --verify decompresses all members and checks their CRCs and lengths.
+-t N uses 1 to 64 threads on regular files (default 1). Pipes are serial.
+--index PATH supplies GZIDX block hints or a BGZF .gzi member index.
+Index mode requires a regular file and defaults to 2 threads.
+--stats writes scheduling counters to stderr.
 Print the decimal CRC-32 and uncompressed byte count for the entire stream.
 Use - for stdin. Trailing bytes (including zero padding) are errors.
 
 Examples:
   gzcrc32 reads.gz
-  gzcrc32 --verify reads.gz
+  gzcrc32 -t 4 --verify reads.gz
+  gzcrc32 -t 4 --index reads.idx reads.gz
   cat reads.gz | gzcrc32 -
   gzcrc32 --version
 
@@ -50,15 +56,37 @@ int main(int argc, char** argv) {
         return finish(std::fputs(help, stdout));
     if (argc == 2 && std::string_view(argv[1]) == "--version")
         return finish(std::printf("gzcrc32 %s (zlib %s)\n", VERSION_STRING, zlibVersion()));
-    bool verify = i < argc && std::string_view(argv[i]) == "--verify";
-    if (verify) ++i;
-    bool literal = i < argc && std::string_view(argv[i]) == "--";
-    if (literal) ++i;
-    if (argc != i + 1 || (!literal && argv[i][0] == '-' && argv[i][1])) {
-        std::fputs("Usage: gzcrc32 [--verify] [--] FILE.gz | -\n", stderr);
+    bool verify = false, stats_requested = false, explicit_threads = false;
+    unsigned threads = 1;
+    const char* index_path = nullptr;
+    auto usage = [] {
+        std::fputs("Usage: gzcrc32 [-t N] [--index PATH] [--verify] [--stats] [--] FILE.gz | -\n", stderr);
         return 2;
+    };
+    while (i < argc) {
+        std::string_view arg(argv[i]);
+        if (arg == "--") { ++i; break; }
+        if (arg == "--verify") verify = true;
+        else if (arg == "--stats") stats_requested = true;
+        else if (arg == "--index") {
+            if (++i >= argc || index_path) return usage();
+            index_path = argv[i];
+        } else if (arg == "-t" || arg == "--threads") {
+            if (++i >= argc || explicit_threads) return usage();
+            std::string_view value(argv[i]);
+            auto end = value.data() + value.size();
+            auto parsed = std::from_chars(value.data(), end, threads);
+            if (parsed.ec != std::errc{} || parsed.ptr != end || !threads || threads > 64)
+                return usage();
+            explicit_threads = true;
+        } else if (arg == "-" || arg.empty() || arg.front() != '-') break;
+        else return usage();
+        ++i;
     }
+    if (argc != i + 1) return usage();
     bool pipe = std::string_view(argv[i]) == "-";
+    if (index_path && !explicit_threads) threads = 2;
+    if (pipe && index_path) return usage();
 #ifdef _WIN32
     if (pipe && _setmode(_fileno(stdin), _O_BINARY) == -1) {
         std::fputs("gzcrc32: cannot set binary stdin\n", stderr);
@@ -73,16 +101,25 @@ int main(int argc, char** argv) {
         return 1;
     }
     try {
-        gz::Reader reader(pipe ? stdin : file.get());
-        gz::uint64_t member = 0;
+        auto* input = pipe ? stdin : file.get();
+        gz::Reader reader(input);
+        gz::Source source(input);
+        gz::uint64_t member = 0, offset = 0;
         gz::Result result;
+        gz::Stats stats;
+        const bool random = !pipe && source.size && (threads > 1 || index_path);
+        if (index_path && !random) throw std::runtime_error("index requires a nonempty regular file");
         try {
-            result = gz::query(reader, verify, member);
+            if (random)
+                result = gz::parallel(source, verify, threads, index_path, member, offset, stats);
+            else result = gz::query(reader, verify, member);
         } catch (const std::exception& e) {
+            if (!member) throw;
             std::fprintf(stderr, "gzcrc32: member %" PRIu64 ", offset %" PRIu64 ": %s\n",
-                         member, reader.offset(), e.what());
+                         member, random ? offset : reader.offset(), e.what());
             return 1;
         }
+        if (stats_requested) stats.print();
         if (file && std::fclose(file.release())) {
             std::perror("gzcrc32: input close");
             return 1;

@@ -33,7 +33,7 @@ jobs:
       - run: ctest --test-dir build -C Release --output-on-failure
       - name: Check a member over 4 GiB
         if: runner.os == 'Linux'
-        run: python3 tests/smoke.py build/gzcrc32 --large
+        run: python3 tests/smoke.py build/gzcrc32 --large --parallel
       - name: Check a compressed file over 4 GiB
         if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch'
         run: python3 tests/large_input.py build/gzcrc32

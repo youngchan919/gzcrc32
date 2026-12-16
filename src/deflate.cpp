@@ -1,4 +1,4 @@
-#include "gzip.hpp"
+#include "segment.hpp"
 
 namespace gz {
 namespace {
@@ -9,7 +9,8 @@ class Bits {
     Reader& in;
     unsigned bit = 0;
 public:
-    explicit Bits(Reader& r) : in(r) {}
+    explicit Bits(Reader& r, unsigned low = 0) : in(r), bit(low) {}
+    unsigned low() const { return bit; }
     uint64_t peek() {
         in.require(8);
         uint64_t v;
@@ -156,7 +157,9 @@ const Codes& fixed_codes() {
     return codes;
 }
 
-void compressed(Bits& bits, const Codes& codes, uint64_t& size) {
+template<bool Partial, bool Expand>
+void compressed(Bits& bits, const Codes& codes, Segment& result) {
+    auto& size = result.size;
     constexpr unsigned base[] = {3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,
                                  35,43,51,59,67,83,99,115,131,163,195,227,258};
     constexpr unsigned extra[] = {0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,
@@ -167,12 +170,14 @@ void compressed(Bits& bits, const Codes& codes, uint64_t& size) {
         if (lit.code < 256) {
             // Reuse the window for a run of literals. There are at least
             // 57 bits available, and each lookup may need up to 15.
+            if constexpr (Expand) result.output->literal(lit.code);
             unsigned consumed = lit.bits;
             unsigned literals = 1;
             while (consumed <= 42) {
                 word >>= lit.bits;
                 lit = codes.lit.decode(word);
                 if (lit.code >= 256) break;
+                if constexpr (Expand) result.output->literal(lit.code);
                 consumed += lit.bits;
                 ++literals;
             }
@@ -194,38 +199,65 @@ void compressed(Bits& bits, const Codes& codes, uint64_t& size) {
         unsigned k = d.code < 4 ? 0 : d.code / 2u - 1;
         unsigned start = d.code < 4 ? d.code : (2u + (d.code & 1u)) << k;
         unsigned distance = 1 + start + (unsigned(word >> n) & ((1u << k) - 1));
-        if (distance > size) throw std::runtime_error("distance exceeds member history");
+        if (distance > size) {
+            if constexpr (Partial)
+                result.required = std::max(result.required, distance - unsigned(size));
+            else throw std::runtime_error("distance exceeds member history");
+        }
+        if constexpr (Expand) result.output->match(distance, length);
         bits.drop(n + k);
         add(size, length);
     }
 }
 }
 
-uint64_t scan(Reader& in) {
-    Bits bits(in);
+template<bool Partial, bool Expand>
+static Segment blocks(Reader& in, uint64_t start, uint64_t stop) {
+    Bits bits(in, unsigned(start & 7));
     Codes dynamic;
-    uint64_t size = 0;
-    unsigned block;
+    Segment result;
+    result.start = start;
+    if constexpr (Expand) result.output = std::make_unique<Expansion>();
     do {
-        block = bits.take(3);
+        const auto block = bits.take(3);
         switch (block >> 1) {
         case 0: {
             bits.align();
             unsigned len = in.little(2);
             if ((len ^ in.little(2)) != 65535) throw std::runtime_error("bad LEN/NLEN");
-            in.skip(len);
-            add(size, len);
+            if constexpr (Expand) result.output->stored(in, len);
+            else in.skip(len);
+            add(result.size, len);
             break;
         }
-        case 1: compressed(bits, fixed_codes(), size); break;
+        case 1: compressed<Partial, Expand>(bits, fixed_codes(), result); break;
         case 2:
             dynamic.dynamic(bits);
-            compressed(bits, dynamic, size);
+            compressed<Partial, Expand>(bits, dynamic, result);
             break;
         default: throw std::runtime_error("reserved DEFLATE block type");
         }
-    } while (!(block & 1));
-    bits.align();
-    return size;
+        result.final = (block & 1) != 0;
+        if constexpr (Partial) {
+            result.end = in.offset() * 8 + bits.low();
+            if (result.end >= stop) break;
+            if constexpr (Expand) {
+                if (result.size >= Expansion::cap / 2) break;
+            }
+        }
+    } while (!result.final);
+    if constexpr (!Partial) bits.align();
+    if constexpr (Expand) result.output->finish();
+    return result;
+}
+
+uint64_t scan(Reader& in) {
+    return blocks<false, false>(in, 0, 0).size;
+}
+
+Segment decode(Reader& in, uint64_t start, uint64_t stop, bool verify) {
+    in.position(start / 8);
+    if (verify) return blocks<true, true>(in, start, stop);
+    return blocks<true, false>(in, start, stop);
 }
 } // namespace gz

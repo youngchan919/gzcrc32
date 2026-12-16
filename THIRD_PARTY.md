@@ -17,3 +17,16 @@ library run the tests. The optional Python pgzip and mgzip packages generate int
 fixtures when available. Command-line gzip encoders, GNU coreutils and GNU
 time are optional test or benchmark programs invoked as separate processes. They are
 not distributed with the project. All fixtures and timed inputs are generated.
+
+## Parallel decoding references
+
+The scheduling and decoding code is original C++17. The design draws on
+[rapidgzip 0.16.2](https://pypi.org/project/rapidgzip/0.16.2/) and its
+[parallel gzip paper](https://arxiv.org/abs/2308.08955). The implementation
+review covered the dynamic and stored block finders, GzipBlockFinder,
+GzipChunkFetcher and the GZIDX layout in IndexFileFormat.hpp. The reviewed
+source archive has SHA-256
+`6b16c1db72f97b548b36eb61c95aa2c0099a318609d41c1abc2110393d2dc505`.
+No rapidgzip source, generated lookup tables or binaries are distributed.
+The optional interop test imports the installed Python package to export a
+real index. See also the [BGZF format](https://samtools.github.io/hts-specs/SAMv1.pdf).

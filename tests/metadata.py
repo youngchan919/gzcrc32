@@ -92,6 +92,17 @@ def main():
         check(corrupt, b"abcdef", quick_only=True)
     check(stream + empty + ordinary + stream, raw * 3 + b"before" + raw * 3)
     check(ordinary + stream + empty, b"before" + raw * 3)
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "mixed.gz"
+        path.write_bytes(stream + empty + ordinary + stream)
+        expected = raw * 3 + b"before" + raw * 3
+        for mode in ([], ["--verify"]):
+            p = sp.run([exe, "-t", "4", "--stats", *mode, path], capture_output=True)
+            assert p.returncode == 0 and b"independent_members=7 " in p.stderr, p
+            assert p.stdout == f"{zlib.crc32(expected)} {len(expected)}\n".encode(), p
+        path.write_bytes(stream + empty + ordinary + stream[:-1])
+        p = sp.run([exe, "-t", "4", "--verify", path], capture_output=True)
+        assert p.returncode == 1 and not p.stdout, p
     check(stream + ordinary[:-1])
     check(empty[:-8] + b"\1" + bytes(7))
     check(empty[:16] + b"\x10\0" + empty[18:])

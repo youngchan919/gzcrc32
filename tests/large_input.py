@@ -19,7 +19,7 @@ with tempfile.TemporaryDirectory() as tmp:
     size = path.stat().st_size
     assert size > 2**32
     expected = f"{crc} {4097 * len(chunk)}\n".encode()
-    for mode in ([], ["--verify"]):
+    for mode in ([], ["--verify"], ["-t", "4"], ["-t", "4", "--verify"]):
         assert subprocess.check_output([exe, *mode, path]) == expected
     with path.open("ab") as out:
         out.write(b"bad tail")

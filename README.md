@@ -35,6 +35,9 @@ Multi-configuration generators need `--config Release` for the build and
 
 ```sh
 gzcrc32 original.gz
+gzcrc32 -t 4 --stats reads.gz
+gzcrc32 -t 4 --verify reads.gz
+gzcrc32 -t 4 --index reads.idx reads.gz
 gzcrc32 sample.bgz
 gzcrc32 --verify restored.gz
 cat part1.gz part2.gz | gzcrc32 -
@@ -48,6 +51,21 @@ succeeded, 1 indicates data, I/O or range failure, and 2 indicates incorrect
 usage. The program delays output until the entire input succeeds. Diagnostics
 on stderr identify the one-based member and zero-based compressed offset
 near detection when available.
+
+### Multiple threads
+
+Use `-t 4` on a regular file to parallelize scanning or verification,
+including inside a single ordinary gzip member. No index is required.
+Workers look for possible DEFLATE block boundaries. A result is accepted
+only when the preceding parse reaches the exact same bit position.
+Members with known boundaries can run independently.
+
+The default is one thread. An optional `--index PATH` accepts rapidgzip or
+indexed_gzip GZIDX indexes and bgzip .gzi files and defaults to two threads.
+Stdin and pipes stay sequential. Small files and streams without useful
+block boundaries may see no gain. `--stats` reports actual work on stderr.
+See [parallel processing](docs/parallel.md) for limits, memory, example
+index creation and fallback conditions.
 
 ### Automatic selection
 

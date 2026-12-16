@@ -1,5 +1,16 @@
 # Release notes
 
+## 0.3.0 — unreleased
+
+- Add `-t N` for a parallel DEFLATE scan or full verification on regular
+  files, including a single gzip member. Keep stdin sequential.
+- Schedule members with known compressed sizes independently. Accept
+  existing GZIDX and bgzip .gzi files with `--index PATH`.
+- Add `--stats` for accepted jobs, contributing workers and restarts.
+- **Quick mode still trusts trailer CRCs and eligible member metadata.**
+  Use `--verify` to compute and check the payload CRC and length.
+  See [parallel processing](docs/parallel.md) for memory and fallback rules.
+
 ## 0.2.0 — unreleased
 
 - Automatically detect BGZF and eligible Python pgzip and mgzip members
