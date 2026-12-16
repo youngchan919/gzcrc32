@@ -1,0 +1,51 @@
+name: Build and test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install zlib on Windows
+        if: runner.os == 'Windows'
+        run: vcpkg install zlib:x64-windows
+      - name: Configure on Windows
+        if: runner.os == 'Windows'
+        run: cmake -S . -B build -A x64 "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+      - name: Configure on Unix
+        if: runner.os != 'Windows'
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build --config Release --parallel
+      - run: ctest --test-dir build -C Release --output-on-failure
+      - name: Check a member over 4 GiB
+        if: runner.os == 'Linux'
+        run: python3 tests/smoke.py build/gzcrc32 --large
+      - name: Check a compressed file over 4 GiB
+        if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch'
+        run: python3 tests/large_input.py build/gzcrc32
+
+  boundaries:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build -DREAD_CHUNK=1 -DPORTABLE_COMBINE=ON -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build --parallel
+      - run: ctest --test-dir build --output-on-failure
+      - run: python3 tests/smoke.py build/gzcrc32 --large
+      - run: cmake -S . -B checked -DREAD_CHUNK=17 -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie -fno-sanitize-recover=all"
+      - run: cmake --build checked --parallel
+      - run: ctest --test-dir checked --output-on-failure

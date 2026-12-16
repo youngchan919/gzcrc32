@@ -1,0 +1,90 @@
+# gzcrc32
+
+Get one decimal CRC-32 and the full uncompressed byte count of a gzip stream,
+even when it contains multiple members or a member exceeds 4 GiB.
+
+**Quick mode trusts the CRCs in the gzip trailers.** A damaged payload can
+still produce the old answer. Use `--verify` or `gzip -t` to check the data.
+Equal CRCs and lengths can collide. They do not prove byte identity or
+authenticity.
+
+```console
+$ printf 123456789 | gzip -c | gzcrc32 -
+3421780262 9
+```
+
+## Build and test
+
+Use CMake 3.16+, a C++17 compiler and zlib development files. Tests also
+require Python 3.9+. On Debian the packages are `cmake g++ zlib1g-dev python3`.
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel
+(cd build && ctest --output-on-failure)
+```
+
+Run `./build/gzcrc32 --help` or install with
+`cmake --install build --prefix "$HOME/.local"`. Set `-DBUILD_TESTING=OFF`
+to build without Python. On Windows x64 with Visual Studio and vcpkg, see
+the [CI configuration](.github/workflows/ci.yml) for the toolchain command.
+Multi-configuration generators need `--config Release` for the build and
+`-C Release` for CTest. Only Linux x86-64 has been exercised locally.
+
+## Use
+
+```sh
+gzcrc32 original.gz
+gzcrc32 --verify restored.gz
+cat part1.gz part2.gz | gzcrc32 -
+gzcrc32 -- -leading-dash.gz
+gzcrc32 --version
+```
+
+Both modes read one file or binary standard input through EOF. Success
+prints `CRC32 BYTES` followed by one LF. Exit 0 means the selected query
+succeeded, 1 indicates data, I/O or range failure, and 2 indicates incorrect
+usage. The program delays output until the entire input succeeds. Diagnostics
+on stderr identify the one-based member and zero-based compressed offset
+near detection when available.
+
+* Use the default for a fast summary of previously checked data. The scanner
+  decodes DEFLATE instructions, checks distances, counts literals and matches,
+  and skips stored payloads. It checks each length modulo 2³² against ISIZE.
+  It never reconstructs the uncompressed contents.
+* Use `--verify` for untrusted or changed files. zlib inflates every member
+  into a reusable buffer, checks its CRC and length and supplies the computed
+  member CRC. Both modes combine CRCs in order using the **full length of the
+  member being appended**. The last trailer alone describes only one member.
+
+Both modes require at least one member. Empty members are fine. Truncation,
+bad header checksums, nonzero CRCs for empty members and any trailing bytes
+(including zero padding) are errors. This is stricter than some gzip readers.
+The scanner follows standard zlib's limit of 30 declared dynamic distance
+symbols. RFC 1951 provides space for 32 but reserves symbols 30 and 31.
+See [implementation and validation](docs/validation.md) for edge cases.
+
+Memory usage is bounded independently of member count and output size.
+Both paths read the full compressed stream. CPU time depends on the block
+layout and number of instructions. Full verification also processes every
+expanded byte. Counters are unsigned 64-bit and reject overflow.
+
+## Cross-check the result
+
+With Bash and GNU coreutils supporting `crc32b`, check the pipeline status
+before relying on its output. Default `cksum` uses a different CRC convention.
+
+```bash
+set -eo pipefail
+gzip -dc -- input.gz | cksum -a crc32b
+```
+
+For valid files, a portable streaming alternative is
+`python3 tests/reference.py input.gz`. Neither reference defines the strict
+trailing-data policy of this tool.
+
+## Further reading
+
+- [Measured results, commands and raw timings](bench/README.md)
+- [Validation and large-file regressions](docs/validation.md)
+- [Draft release notes](CHANGELOG.md)
+- [MIT license](LICENSE) and [third-party dependencies](THIRD_PARTY.md)

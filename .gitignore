@@ -1,0 +1,12 @@
+/build*/
+/out/
+/bench-data/
+/.vscode/
+/.idea/
+*.gz
+*.bgz
+*.exe
+*.o
+__pycache__/
+*.py[cod]
+.DS_Store
