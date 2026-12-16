@@ -15,7 +15,7 @@ MIB = 1 << 20
 SEED = 3479
 
 
-def generate(folder, mib):
+def generate(folder, mib, example=False):
     rng = random.Random(SEED)
     # Fixed-width records give exactly one MiB per batch.
     def records():
@@ -47,6 +47,8 @@ def generate(folder, mib):
         "ascii": lambda: rng.randbytes(MIB).translate(alphabet),
         "binary": lambda: rng.randbytes(MIB),
     }
+    if example:
+        sources = {"fastq": reads}
     for name, source in sources.items():
         path = folder / (name + ".gz")
         crc = count = 0
@@ -100,10 +102,14 @@ def measure(commands, expected, directory, memory=False):
     return elapsed
 
 
-def benchmark(exe, folder, data, runs):
+def benchmark(exe, folder, data, runs, example=False):
     path = folder / (data["name"] + ".gz")
     tools = {"quick": [[exe, path]], "verify": [[exe, "--verify", path]]}
-    if shutil.which("cksum") and sp.run(["cksum", "-a", "crc32b"], input=b"",
+    if example:
+        tools = {"quick": tools["quick"], "four": [[exe, "-t", "4", path]],
+                 "verify": tools["verify"],
+                 "gzip": [["gzip", "-dc", "--", path], ["cksum", "-a", "crc32b"]]}
+    elif shutil.which("cksum") and sp.run(["cksum", "-a", "crc32b"], input=b"",
                                         capture_output=True).returncode == 0:
         for tool in ("gzip", "igzip"):
             if shutil.which(tool):
@@ -138,15 +144,20 @@ if __name__ == "__main__":
     p.add_argument("--mib", type=int, default=64)
     p.add_argument("--runs", type=int, default=7)
     p.add_argument("--reuse", action="store_true")
+    p.add_argument("--example", action="store_true", help="run only the README comparison")
     args = p.parse_args()
     if args.runs < 5 or args.mib < 1 or not shutil.which("time"):
         p.error("need positive MiB, at least five runs and GNU time on PATH")
     args.folder.mkdir(exist_ok=True, parents=True)
     manifest = args.folder / "inputs.json"
     if not args.reuse:
-        manifest.write_text(json.dumps(list(generate(args.folder, args.mib)), indent=2))
+        manifest.write_text(json.dumps(list(generate(args.folder, args.mib, args.example)), indent=2))
     cases = json.loads(manifest.read_text())
+    if args.example:
+        cases = [case for case in cases if case["name"] == "fastq"]
+        if not cases:
+            p.error("no FASTQ case in the input manifest")
     print("case method median [min, max] input_MB/s raw_MB/s peak_KiB total_s")
     for item in cases:
-        item["results"] = benchmark(args.exe.resolve(), args.folder, item, args.runs)
+        item["results"] = benchmark(args.exe.resolve(), args.folder, item, args.runs, args.example)
     (args.folder / "results.json").write_text(json.dumps(cases, indent=2) + "\n")

@@ -1,5 +1,35 @@
 # How much work does scanning save?
 
+## README example
+
+From a Release build, run the following with Python 3.9+, GNU gzip,
+GNU cksum supporting crc32b and GNU time on PATH.
+
+```sh
+python3 bench/run.py build/gzcrc32 bench-data/example --example
+```
+
+The 0.3.0 example used the same [synthetic FASTQ input](results.json)
+as the earlier run. The 20,555,413-byte gzip file contains one member
+and expands to 67,108,864 bytes. No index was used. The commands ran on
+a shared Xeon Platinum 8370C VM with a four-CPU quota, GCC 14.2.0 Release,
+zlib 1.3.1, GNU gzip 1.13 and coreutils 9.7. Each command passed an output
+check and a warm-up before seven timed runs in rotating order. The pipeline
+uses two processes and hashes the decompressed bytes again.
+
+| Command | Wall times in ms, in run order | Median (ms) |
+|---|---|---:|
+| `gzcrc32` | 276, 469, 358, 217, 642, 383, 377 | 377 |
+| `gzcrc32 -t 4` | 195, 482, 443, 188, 947, 153, 176 | 195 |
+| `gzcrc32 --verify` | 460, 381, 364, 628, 585, 445, 365 | 445 |
+| `gzip -dc` piped to `cksum -a crc32b` | 1169, 1871, 1365, 1241, 1759, 1877, 959 | 1365 |
+
+The quick modes trust the stored CRC. The two full checks recompute it.
+Times overlap across runs. This is one warm-cache example and does not
+predict the speedup for a particular machine or file.
+
+## Historical baseline
+
 These measurements are for **0.1.0** and ordinary gzip only. They predate
 automatic metadata selection and the updated verification path in 0.2.0.
 
