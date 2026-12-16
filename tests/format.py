@@ -118,10 +118,20 @@ for size in (191, 192):
     stored = b"\x00" + struct.pack("<HH", size, 65535-size) + bytes(size)
     check(wrap(stored + deep, bytes(size+4)), bytes(size+4) if size == 192 else None)
 
+# No manifest is available to distinguish a complete prefix from the
+# intended stream or to identify duplicated or reordered members.
+a = gzip.compress(b"A", mtime=0)
+b = gzip.compress(b"B", mtime=0)
+for blob, expected in [(a+b, b"AB"), (a, b"A"), (a+b+b, b"ABB"), (b+a, b"BA")]:
+    check(blob, expected)
+
 for args in ([], ["--unknown"], ["--verify"], ["a", "b"], ["--"]):
     p = sp.run([exe, *args], capture_output=True)
     assert p.returncode == 2 and not p.stdout and p.stderr, p
-assert b"trusts" in sp.check_output([exe, "--help"])
+help_text = b" ".join(sp.check_output([exe, "--help"]).split())
+for warning in (b"trusts", b"trailer CRC-32", b"BC/IG/MZ", b"ISIZE", b"--verify",
+                b"member boundary", b"collisions", b"authenticity"):
+    assert warning in help_text, warning
 assert b"gzcrc32 " in sp.check_output([exe, "--version"])
 with tempfile.TemporaryDirectory() as td:
     for name in ["missing", "."]:

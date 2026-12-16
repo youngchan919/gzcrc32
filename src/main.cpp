@@ -12,14 +12,26 @@
 
 namespace {
 constexpr char help[] = R"(Usage: gzcrc32 [-t N] [--index PATH] [--verify] [--stats] FILE.gz | -
-Quick mode trusts stored CRCs. For eligible BGZF, pgzip and mgzip members
-it also trusts sizes and skips DEFLATE. Corruption may go undetected.
---verify decompresses all members and checks their CRCs and lengths.
+Print the decimal CRC-32 and uncompressed byte count for the entire stream.
+
+Quick mode (default) trusts each member's trailer CRC-32. It normally scans
+DEFLATE and checks the low 32 bits of the expanded length against ISIZE.
+For eligible BGZF, pgzip and mgzip members it skips the body and trusts
+BC/IG/MZ sizes and ISIZE. Corruption can yield a wrong result with exit 0.
+
+--verify decompresses every member present, recomputes its CRC-32 and
+length, and checks the trailer and recognized compressed sizes.
+
+Neither mode can tell if whole members are missing, duplicated or reordered.
+A file cut at a member boundary can still pass. CRC-32 collisions can occur
+at equal lengths. A match cannot prove byte identity or authenticity.
+Anyone changing the data can recompute the CRC. Keep input and index stable.
+Cross-check critical results independently.
+
 -t N uses 1 to 64 threads on regular files (default 1). Pipes are serial.
 --index PATH supplies GZIDX block hints or a BGZF .gzi member index.
 Index mode requires a regular file and defaults to 2 threads.
 --stats writes scheduling counters to stderr.
-Print the decimal CRC-32 and uncompressed byte count for the entire stream.
 Use - for stdin. Trailing bytes (including zero padding) are errors.
 
 Examples:

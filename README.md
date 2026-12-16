@@ -3,16 +3,46 @@
 Get one decimal CRC-32 and the full uncompressed byte count of a gzip stream,
 even when it contains multiple members or a member exceeds 4 GiB.
 
-**Quick mode trusts trailer CRCs. It also trusts sizes for eligible BGZF,
-pgzip and mgzip members.** Damage can go unnoticed and incorrect metadata
-can give an incorrect summary. Use `--verify` to recompute CRCs and lengths.
-Equal CRCs and lengths can collide. They do not prove byte identity or
-authenticity.
+**Quick mode trusts the CRC-32 stored in every member trailer.** When it
+skips a compressed body, it also trusts the declared sizes. A successful
+query can therefore return an incorrect result. Use `--verify` to check
+the contents of the members present in the input.
 
 ```console
 $ printf 123456789 | gzip -c | gzcrc32 -
 3421780262 9
 ```
+
+## What a successful result means
+
+Use quick mode to summarize previously checked data. Use `--verify` when
+the file may have changed or you need to check it for accidental corruption.
+Both modes report one CRC-32 and byte count for the members in input order.
+
+| Mode | What it checks | What can go unnoticed |
+|---|---|---|
+| Default, ordinary gzip | Scans DEFLATE instructions, counts expanded bytes and checks the low 32 bits against trailer `ISIZE`. | A changed payload that still parses to the same length can return the old CRC. A damaged trailer CRC can also change the reported result. |
+| Default, eligible BGZF, Python pgzip or mgzip | Uses the header's `BC`, `IG` or `MZ` field to locate the trailer and trusts `ISIZE` for the expanded length. | The skipped body receives no DEFLATE validation. Plausible but wrong sizes can misplace a boundary or give a wrong byte count. |
+| `--verify`, all formats | Fully decompresses each member, recomputes its CRC-32 and length, compares both with the trailer and checks recognized compressed sizes. | A valid stream can still differ from the intended original. Someone who changes the data can also recompute the CRC. |
+
+### Limits shared by both modes
+
+- **Completeness and order.** A gzip stream can contain several independent
+  members. If a file containing A followed by B is cut exactly after A,
+  both modes can succeed on A alone. Whole members can also be removed,
+  duplicated or reordered. The summary may change, but the stream alone
+  cannot tell you which members were expected or in what order.
+- **Identity and authenticity.** Different byte sequences can have the same
+  length and CRC-32. CRC-32 is non-cryptographic. Even a successful
+  `--verify` cannot prove byte-for-byte equality or rule out deliberate
+  tampering. Compare the decompressed bytes directly for exact equality,
+  or check a cryptographic digest of the original bytes from a trusted source.
+- **Stable inputs.** Keep the file and any index unchanged throughout the
+  query. Concurrent writes can cause failure or an inconsistent result.
+- **Implementation limits.** Bugs in parsing, parallel processing or CRC
+  combination could affect either mode. For critical decisions, use an
+  [independent cross-check](#cross-check-the-result). A matching summary
+  alone is insufficient grounds to delete an original.
 
 ## Build and test
 
@@ -79,16 +109,15 @@ embedded gzip magic bytes do not determine the path. Mixed streams work.
 | Python pgzip or mgzip | Use `IG` or `MZ` sizes when the compressed span rules out ISIZE wraparound. Otherwise scan DEFLATE. |
 | Ordinary gzip, pigz, igzip and unknown extras | Scan DEFLATE, check distances, count expanded bytes and compare the low 32 bits with ISIZE. |
 
-The default never reconstructs the original bytes. Skipped bodies receive
-no DEFLATE validation. Even a plausible but incorrect ISIZE can be accepted.
-For untrusted or changed files, `--verify` always inflates every member,
-computes its CRC and length, and checks recognized compressed sizes.
+The default never reconstructs the original bytes. For the risks of
+skipping a body, see [what a successful result means](#what-a-successful-result-means).
 Both modes combine CRCs in order using the **full length of the member
 being appended**. The last trailer alone describes only one member.
 
-Both modes require at least one member. Empty members are fine. Truncation,
-bad header checksums, nonzero CRCs for empty members and any trailing bytes
-(including zero padding) are errors. This is stricter than some gzip readers.
+Both modes require at least one member. Empty members are fine. An
+incomplete member, a bad header checksum, a nonzero CRC for an empty
+member or trailing bytes (including zero padding) cause an error.
+This is stricter than some gzip readers.
 The scanner follows standard zlib's limit of 30 declared dynamic distance
 symbols. RFC 1951 provides space for 32 but reserves symbols 30 and 31.
 See [implementation and validation](docs/validation.md) for edge cases.
