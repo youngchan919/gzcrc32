@@ -15,12 +15,13 @@ $ printf 123456789 | gzip -c | gzcrc32 -
 
 ## How long does a query take?
 
-![Median wall time for a 64 MiB synthetic FASTQ file. Default 377 ms, four threads 195 ms, full verification 445 ms, GNU gzip and cksum 1,365 ms.](bench/fastq.svg)
+![Median of seven warm runs on 1 GiB of synthetic FASTQ. Quick queries took 4.19 s on one thread and 2.40 s on four. Full verification took 5.47 s on one thread. The GNU gzip and cksum pipeline took 17.20 s.](bench/fastq.svg)
 
-All four commands returned `3743028541 67108864` for the same single-member
-gzip file, without an index. The quick queries reuse the stored CRC.
-The other two commands recompute it. Timings varied on this shared Linux
-VM with a four-CPU quota. [Reproduce this example](bench/README.md#readme-example).
+All four commands returned `4138245488 1073741824` for the same 313.6 MiB
+gzip file (1 GiB of synthetic FASTQ, one member, no index). The quick
+queries reuse the stored CRC. The other two commands recompute it.
+These are warm-cache timings on a shared Linux VM with a four-CPU quota.
+[Reproduce this example](bench/README.md#readme-example).
 
 ## What a successful result means
 

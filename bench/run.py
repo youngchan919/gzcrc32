@@ -7,6 +7,7 @@ import random
 import shutil
 from statistics import median
 import subprocess as sp
+import sys
 import tempfile
 import time
 import zlib
@@ -55,7 +56,9 @@ def generate(folder, mib, example=False):
         digest = hashlib.sha256()
         with path.open("wb") as f:
             enc = None
-            for _ in range(mib):
+            for batch in range(mib):
+                if example and batch and batch % 256 == 0:
+                    print(f"Generated {batch}/{mib} MiB", file=sys.stderr, flush=True)
                 data = source()
                 assert len(data) == MIB
                 crc = zlib.crc32(data, crc)
@@ -122,10 +125,14 @@ def benchmark(exe, folder, data, runs, example=False):
             measure(cmd, expected, Path(tmp))
             measure(cmd, expected, Path(tmp))
             result[name] = {"seconds": []}
+            if example:
+                print(f"{name} checked and warmed up", file=sys.stderr, flush=True)
         names = list(tools)
         for n in range(runs):
             for name in names[n % len(names):] + names[:n % len(names)]:
                 result[name]["seconds"].append(measure(tools[name], expected, Path(tmp)))
+            if example:
+                print(f"Completed round {n+1}/{runs}", file=sys.stderr, flush=True)
         for name, cmd in tools.items():
             row = result[name]
             row["peak_KiB"] = measure(cmd, expected, Path(tmp), memory=True)
@@ -141,11 +148,13 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("exe", type=Path)
     p.add_argument("folder", type=Path, help="dedicated directory for generated data")
-    p.add_argument("--mib", type=int, default=64)
+    p.add_argument("--mib", type=int, help="raw MiB per case (1024 for --example, otherwise 64)")
     p.add_argument("--runs", type=int, default=7)
     p.add_argument("--reuse", action="store_true")
     p.add_argument("--example", action="store_true", help="run only the README comparison")
     args = p.parse_args()
+    if args.mib is None:
+        args.mib = 1024 if args.example else 64
     if args.runs < 5 or args.mib < 1 or not shutil.which("time"):
         p.error("need positive MiB, at least five runs and GNU time on PATH")
     args.folder.mkdir(exist_ok=True, parents=True)

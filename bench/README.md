@@ -9,24 +9,29 @@ GNU cksum supporting crc32b and GNU time on PATH.
 python3 bench/run.py build/gzcrc32 bench-data/example --example
 ```
 
-The 0.3.0 example used the same [synthetic FASTQ input](results.json)
-as the earlier run. The 20,555,413-byte gzip file contains one member
-and expands to 67,108,864 bytes. No index was used. The commands ran on
-a shared Xeon Platinum 8370C VM with a four-CPU quota, GCC 14.2.0 Release,
-zlib 1.3.1, GNU gzip 1.13 and coreutils 9.7. Each command passed an output
-check and a warm-up before seven timed runs in rotating order. The pipeline
-uses two processes and hashes the decompressed bytes again.
+The example generates **1 GiB of uncompressed synthetic FASTQ** in 1 MiB
+batches using seed 3480. Only the compressed file is saved. It contains
+one gzip member (328,852,005 bytes) at zlib level 6. No index is used.
+The harness computes the reference `4138245488 1073741824` over the original
+bytes and checks every command's exit status and output on every run.
 
-| Command | Wall times in ms, in run order | Median (ms) |
-|---|---|---:|
-| `gzcrc32` | 276, 469, 358, 217, 642, 383, 377 | 377 |
-| `gzcrc32 -t 4` | 195, 482, 443, 188, 947, 153, 176 | 195 |
-| `gzcrc32 --verify` | 460, 381, 364, 628, 585, 445, 365 | 445 |
-| `gzip -dc` piped to `cksum -a crc32b` | 1169, 1871, 1365, 1241, 1759, 1877, 959 | 1365 |
+| Command | Median (s) | Min–max (s) |
+|---|---:|---:|
+| `gzcrc32` | 4.19 | 3.67–6.43 |
+| `gzcrc32 -t 4` | 2.40 | 1.97–2.88 |
+| `gzcrc32 --verify` | 5.47 | 4.45–7.28 |
+| `gzip -dc` piped to `cksum -a crc32b` | 17.20 | 12.82–27.00 |
 
-The quick modes trust the stored CRC. The two full checks recompute it.
-Times overlap across runs. This is one warm-cache example and does not
-predict the speedup for a particular machine or file.
+These wall times include startup and I/O. Each command ran twice before
+timing for a correctness check and warm-up, followed by seven timed rounds
+in rotating order. Both quick queries trust the stored CRC. Full verification
+uses one thread. The GNU pipeline runs two processes and hashes the expanded
+data again. [Individual timings and input SHA-256](fastq-1gib.json)
+
+The run used gzcrc32 0.3.0 (GCC 14.2.0 Release), zlib 1.3.1, GNU gzip 1.13,
+coreutils 9.7 and Python 3.12.14 with zlib 1.3.2 on a shared Linux VM
+(Xeon Platinum 8370C, four-CPU quota). Results depend on the input,
+hardware and system load. The earlier measurements below used smaller files.
 
 ## Historical baseline
 
